@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>XKCD Infrastructure Stack 3D</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #f0f0f0;
+            font-family: 'Courier New', monospace;
+        }
+        #canvas3d {
+            display: block;
+        }
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 15px;
+            border: 2px solid #000;
+            max-width: 350px;
+        }
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 10px;
+            border: 2px solid #000;
+        }
+        button {
+            margin: 5px;
+            padding: 8px 15px;
+            font-family: 'Courier New', monospace;
+            cursor: pointer;
+            background: #fff;
+            border: 2px solid #000;
+        }
+        button:hover {
+            background: #e0e0e0;
+        }
+        #settings {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 15px;
+            border: 2px solid #000;
+            max-width: 300px;
+            font-size: 12px;
+        }
+        #settings label {
+            display: block;
+            margin: 8px 0 3px 0;
+            font-weight: bold;
+        }
+        #settings input[type="range"] {
+            width: 100%;
+        }
+        #settings .value {
+            display: inline-block;
+            margin-left: 10px;
+            min-width: 40px;
+        }
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.9);
+            padding: 20px;
+            border: 2px solid #000;
+            font-size: 16px;
+        }
+        #startScreen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 40px;
+            border: 2px solid #000;
+            text-align: center;
+        }
+        #startScreen h2 {
+            margin: 0 0 30px 0;
+            font-size: 24px;
+        }
+        #startScreen button {
+            font-size: 18px;
+            padding: 15px 40px;
+        }
+    </style>
+</head>
+<body>
+    <div id="startScreen">
+        <h2>XKCD Infrastructure Stack 3D</h2>
+        <button id="startButton">Start</button>
+    </div>
+
+    <div id="loading" style="display: none;">Loading...</div>
+
+    <div id="info" style="display: none;">
+        <h3>ALL MODERN DIGITAL INFRASTRUCTURE</h3>
+        <p>A project some random person in Nebraska has been thanklessly maintaining since 2003</p>
+        <p style="font-size: 12px; margin-top: 10px;">
+            <span id="blockCount"></span><br>
+            Left-drag: rotate • Right-drag: pan • Scroll: zoom<br>
+            Click boxes to apply force
+        </p>
+    </div>
+
+    <div id="controls" style="display: none;">
+        <button onclick="resetSimulation()">Reset Stack</button>
+        <button onclick="shakeTower()">Shake It!</button>
+    </div>
+
+    <div id="settings" style="display: none;">
+        <h4 style="margin: 0 0 10px 0;">Physics Settings</h4>
+
+        <label>Particle Count: <span class="value" id="particleCountVal">35</span></label>
+        <input type="range" id="particleCount" min="10" max="100" value="35" oninput="updateSetting('particleCount', this.value)">
+
+        <label>Particle Size: <span class="value" id="particleSizeVal">0.2</span></label>
+        <input type="range" id="particleSize" min="0.1" max="0.5" step="0.05" value="0.2" oninput="updateSetting('particleSize', this.value)">
+
+        <label>Particle Lifetime (s): <span class="value" id="particleLifetimeVal">4.5</span></label>
+        <input type="range" id="particleLifetime" min="1" max="10" step="0.5" value="4.5" oninput="updateSetting('particleLifetime', this.value)">
+
+        <label>Punch Strength: <span class="value" id="punchStrengthVal">300</span></label>
+        <input type="range" id="punchStrength" min="50" max="500" step="10" value="300" oninput="updateSetting('punchStrength', this.value)">
+
+        <label>Burst Velocity: <span class="value" id="burstVelocityVal">5</span></label>
+        <input type="range" id="burstVelocity" min="1" max="20" step="1" value="5" oninput="updateSetting('burstVelocity', this.value)">
+
+        <label>Gravity: <span class="value" id="gravityVal">-9.82</span></label>
+        <input type="range" id="gravity" min="-20" max="-1" step="0.5" value="-9.82" oninput="updateSetting('gravity', this.value)">
+
+        <label>Friction: <span class="value" id="frictionVal">0.6</span></label>
+        <input type="range" id="friction" min="0.1" max="1.5" step="0.1" value="0.6" oninput="updateSetting('friction', this.value)">
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/cannon@0.6.2/build/cannon.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+
+    <script>
+        // Initialize start button event listener
+        document.addEventListener('DOMContentLoaded', function() {
+            document.getElementById('startButton').addEventListener('click', startVisualization);
+        });
+    </script>
+
+    <script>
+        let scene, camera, renderer, controls;
+        let world;
+        let bodies = [];
+        let meshes = [];
+        let raycaster, mouse;
+        let extractedBlocks = [];
+        let particleSystems = [];
+
+        // Physics settings (adjustable via UI)
+        let settings = {
+            particleCount: 35,
+            particleSize: 0.2,
+            particleLifetime: 4.5,
+            punchStrength: 300,
+            burstVelocity: 5,
+            gravity: -9.82,
+            friction: 0.6
+        };
+
+        function updateSetting(key, value) {
+            settings[key] = parseFloat(value);
+            document.getElementById(key + 'Val').textContent = value;
+
+            if (key === 'gravity' && world) {
+                world.gravity.set(0, settings.gravity, 0);
+            }
+        }
+
+        function startVisualization() {
+            document.getElementById('startScreen').style.display = 'none';
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('loading').textContent = 'Loading...';
+
+            // Load the JSON block configuration
+            fetch('infrastructure_blocks.json')
+                .then(response => response.json())
+                .then(data => {
+                    extractedBlocks = data.blocks;
+                    document.getElementById('blockCount').textContent = `${extractedBlocks.length} blocks loaded`;
+                    initVisualization();
+                })
+                .catch(error => {
+                    console.error('Error loading block configuration:', error);
+                    document.getElementById('loading').textContent = 'Error loading. Please refresh.';
+                });
+        }
+
+        function initVisualization() {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('info').style.display = 'block';
+            document.getElementById('controls').style.display = 'block';
+            document.getElementById('settings').style.display = 'block';
+            init();
+        }
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xf0f0f0);
+            scene.fog = new THREE.Fog(0xf0f0f0, 50, 100);
+
+            camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(25, 20, 25);
+            camera.lookAt(0, 15, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.body.appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.target.set(0, 15, 0);
+            controls.enablePan = true;
+            controls.panSpeed = 1.0;
+            controls.screenSpacePanning = true;
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.6);
+            directionalLight.position.set(20, 30, 20);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.camera.left = -30;
+            directionalLight.shadow.camera.right = 30;
+            directionalLight.shadow.camera.top = 30;
+            directionalLight.shadow.camera.bottom = -30;
+            directionalLight.shadow.mapSize.width = 2048;
+            directionalLight.shadow.mapSize.height = 2048;
+            scene.add(directionalLight);
+
+            world = new CANNON.World();
+            world.gravity.set(0, settings.gravity, 0);
+            world.broadphase = new CANNON.NaiveBroadphase();
+            world.solver.iterations = 20;
+            world.allowSleep = true;
+
+            const groundShape = new CANNON.Plane();
+            const groundBody = new CANNON.Body({ mass: 0 });
+            groundBody.addShape(groundShape);
+            groundBody.quaternion.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -Math.PI / 2);
+            world.addBody(groundBody);
+
+            const groundGeometry = new THREE.PlaneGeometry(100, 100);
+            const groundMaterial = new THREE.MeshLambertMaterial({ color: 0xcccccc, side: THREE.DoubleSide });
+            const groundMesh = new THREE.Mesh(groundGeometry, groundMaterial);
+            groundMesh.rotation.x = -Math.PI / 2;
+            groundMesh.receiveShadow = true;
+            scene.add(groundMesh);
+
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            createInfrastructureStack();
+
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('click', onMouseClick);
+            window.addEventListener('mousemove', onMouseMove);
+
+            animate();
+        }
+
+        function createBox(width, height, depth, x, y, z) {
+            const color = 0xcccccc;
+            const geometry = new THREE.BoxGeometry(width, height, depth);
+            const edges = new THREE.EdgesGeometry(geometry);
+            const lineMaterial = new THREE.LineBasicMaterial({ color: 0x000000, linewidth: 2 });
+            const material = new THREE.MeshLambertMaterial({ color: color });
+            const mesh = new THREE.Mesh(geometry, material);
+            const lineSegments = new THREE.LineSegments(edges, lineMaterial);
+            mesh.add(lineSegments);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.position.set(x, y, z);
+            scene.add(mesh);
+
+            const shape = new CANNON.Box(new CANNON.Vec3(width / 2, height / 2, depth / 2));
+            const body = new CANNON.Body({
+                mass: 5,
+                shape: shape,
+                position: new CANNON.Vec3(x, y, z),
+                material: new CANNON.Material({ friction: settings.friction, restitution: 0.3 }),
+                linearDamping: 0.3,
+                angularDamping: 0.3,
+                sleepSpeedLimit: 0.5,
+                sleepTimeLimit: 0.3
+            });
+            body.allowSleep = true;
+
+            body.addEventListener('collide', function(event) {
+                body.wakeUp();
+
+                const velocity = body.velocity.length();
+
+                if (velocity > settings.burstVelocity) {
+                    const index = bodies.indexOf(body);
+                    if (index !== -1) {
+                        console.log('High impact collision! velocity=' + velocity.toFixed(2));
+                        destroyBlock(index);
+                    }
+                }
+            });
+            world.addBody(body);
+            bodies.push(body);
+            meshes.push(mesh);
+        }
+
+        function burstBlockIntoParticles(position, size, velocity) {
+            const particleCount = settings.particleCount;
+            const particleBodies = [];
+
+            for (let i = 0; i < particleCount; i++) {
+                const px = position.x + (Math.random() - 0.5) * size.x;
+                const py = position.y + (Math.random() - 0.5) * size.y;
+                const pz = position.z + (Math.random() - 0.5) * size.z;
+
+                const particleSize = settings.particleSize * (0.8 + Math.random() * 0.4);
+                const geometry = new THREE.BoxGeometry(particleSize, particleSize, particleSize);
+                const material = new THREE.MeshLambertMaterial({ color: 0x888888 });
+                const mesh = new THREE.Mesh(geometry, material);
+                mesh.castShadow = true;
+                mesh.position.set(px, py, pz);
+                scene.add(mesh);
+
+                const shape = new CANNON.Box(new CANNON.Vec3(particleSize / 2, particleSize / 2, particleSize / 2));
+                const body = new CANNON.Body({
+                    mass: 0.1,
+                    shape: shape,
+                    position: new CANNON.Vec3(px, py, pz),
+                    material: new CANNON.Material({ friction: 0.8, restitution: 0.4 }),
+                    linearDamping: 0.3,
+                    angularDamping: 0.3
+                });
+
+                const spreadSpeed = 5 + Math.random() * 10;
+                const angle = Math.random() * Math.PI * 2;
+                const elevation = (Math.random() - 0.3) * Math.PI;
+
+                body.velocity.set(
+                    velocity.x + Math.cos(angle) * Math.cos(elevation) * spreadSpeed,
+                    velocity.y + Math.sin(elevation) * spreadSpeed + Math.random() * 5,
+                    velocity.z + Math.sin(angle) * Math.cos(elevation) * spreadSpeed
+                );
+
+                body.angularVelocity.set(
+                    (Math.random() - 0.5) * 20,
+                    (Math.random() - 0.5) * 20,
+                    (Math.random() - 0.5) * 20
+                );
+
+                world.addBody(body);
+
+                particleBodies.push({
+                    body: body,
+                    mesh: mesh,
+                    lifetime: settings.particleLifetime * (0.8 + Math.random() * 0.4),
+                    age: 0
+                });
+            }
+
+            particleSystems.push({
+                particles: particleBodies,
+                type: 'physical'
+            });
+        }
+
+        function destroyBlock(index) {
+            if (index < 0 || index >= bodies.length) return;
+
+            const body = bodies[index];
+            const mesh = meshes[index];
+
+            const size = {
+                x: mesh.geometry.parameters.width,
+                y: mesh.geometry.parameters.height,
+                z: mesh.geometry.parameters.depth
+            };
+            burstBlockIntoParticles(body.position, size, body.velocity);
+
+            world.removeBody(body);
+            scene.remove(mesh);
+
+            bodies.splice(index, 1);
+            meshes.splice(index, 1);
+
+            bodies.forEach(b => b.wakeUp());
+        }
+
+        function createInfrastructureStack() {
+            bodies.forEach(body => world.remove(body));
+            meshes.forEach(mesh => scene.remove(mesh));
+            bodies = [];
+            meshes = [];
+
+            let minY = Infinity;
+            extractedBlocks.forEach(block => {
+                const bottomY = block.y - block.height / 2;
+                minY = Math.min(minY, bottomY);
+            });
+
+            const yOffset = -minY;
+
+            const sortedBlocks = [...extractedBlocks].sort((a, b) => a.y - b.y);
+
+            const stackedBlocks = [];
+            sortedBlocks.forEach((block) => {
+                const blocksBelow = stackedBlocks.filter(placed => {
+                    const leftEdge = block.x - block.width / 2;
+                    const rightEdge = block.x + block.width / 2;
+                    const placedLeft = placed.x - placed.width / 2;
+                    const placedRight = placed.x + placed.width / 2;
+
+                    return !(rightEdge <= placedLeft || leftEdge >= placedRight);
+                });
+
+                let stackedY;
+                if (blocksBelow.length === 0) {
+                    stackedY = block.height / 2;
+                } else {
+                    const highestPoint = Math.max(...blocksBelow.map(b => b.stackedY + b.height / 2));
+                    stackedY = highestPoint + block.height / 2;
+                }
+
+                stackedBlocks.push({
+                    ...block,
+                    stackedY: stackedY
+                });
+            });
+
+            world.gravity.set(0, 0, 0);
+
+            stackedBlocks.forEach((block, index) => {
+                setTimeout(() => {
+                    createBox(
+                        block.width,
+                        block.height,
+                        block.depth,
+                        block.x,
+                        block.stackedY,
+                        block.z
+                    );
+
+                    if (index === stackedBlocks.length - 1) {
+                        setTimeout(() => {
+                            world.gravity.set(0, settings.gravity, 0);
+                            console.log('All blocks spawned - physics enabled!');
+                        }, 500);
+                    }
+                }, index * 100);
+            });
+        }
+
+        function resetSimulation() {
+            particleSystems.forEach(ps => {
+                if (ps.type === 'physical') {
+                    ps.particles.forEach(particle => {
+                        world.removeBody(particle.body);
+                        scene.remove(particle.mesh);
+                        particle.mesh.geometry.dispose();
+                        particle.mesh.material.dispose();
+                    });
+                } else {
+                    scene.remove(ps.points);
+                    ps.points.geometry.dispose();
+                    ps.points.material.dispose();
+                }
+            });
+            particleSystems = [];
+
+            createInfrastructureStack();
+        }
+
+        function shakeTower() {
+            bodies.forEach((body, index) => {
+                if (index > 2) {
+                    body.wakeUp();
+                    const force = new CANNON.Vec3(
+                        (Math.random() - 0.5) * 50,
+                        0,
+                        (Math.random() - 0.5) * 50
+                    );
+                    body.applyImpulse(force, body.position);
+                }
+            });
+        }
+
+        function onMouseClick(event) {
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(meshes);
+            if (intersects.length > 0) {
+                const index = meshes.indexOf(intersects[0].object);
+                if (index !== -1) {
+                    const body = bodies[index];
+                    body.wakeUp();
+
+                    const hitPoint = intersects[0].point;
+                    const cameraPos = camera.position;
+                    const punchDirection = new CANNON.Vec3(
+                        hitPoint.x - cameraPos.x,
+                        hitPoint.y - cameraPos.y,
+                        hitPoint.z - cameraPos.z
+                    );
+                    punchDirection.normalize();
+
+                    const punchStrength = settings.punchStrength;
+                    const force = new CANNON.Vec3(
+                        punchDirection.x * punchStrength,
+                        punchDirection.y * punchStrength,
+                        punchDirection.z * punchStrength
+                    );
+                    body.applyImpulse(force, new CANNON.Vec3(hitPoint.x, hitPoint.y, hitPoint.z));
+                }
+            }
+        }
+
+        function onMouseMove(event) {
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        let frameCount = 0;
+        function animate() {
+            requestAnimationFrame(animate);
+            const deltaTime = 1 / 60;
+            world.step(deltaTime);
+
+            frameCount++;
+            if (frameCount % 10 === 0) {
+                let hasMovement = false;
+                for (let i = 0; i < bodies.length; i++) {
+                    const velocity = bodies[i].velocity.length();
+                    if (velocity > 0.1) {
+                        hasMovement = true;
+                        break;
+                    }
+                }
+                if (hasMovement) {
+                    bodies.forEach(body => body.wakeUp());
+                }
+            }
+
+            for (let i = bodies.length - 1; i >= 0; i--) {
+                const body = bodies[i];
+                if (body.position.y < -3) {
+                    console.log('Block fell off - y=' + body.position.y.toFixed(2));
+                    destroyBlock(i);
+                }
+            }
+
+            for (let i = 0; i < bodies.length; i++) {
+                meshes[i].position.copy(bodies[i].position);
+                meshes[i].quaternion.copy(bodies[i].quaternion);
+            }
+
+            for (let i = particleSystems.length - 1; i >= 0; i--) {
+                const ps = particleSystems[i];
+
+                if (ps.type === 'physical') {
+                    for (let j = ps.particles.length - 1; j >= 0; j--) {
+                        const particle = ps.particles[j];
+                        particle.age += deltaTime;
+
+                        particle.mesh.position.copy(particle.body.position);
+                        particle.mesh.quaternion.copy(particle.body.quaternion);
+
+                        if (particle.body.position.y < -10 || particle.age > particle.lifetime) {
+                            world.removeBody(particle.body);
+                            scene.remove(particle.mesh);
+                            particle.mesh.geometry.dispose();
+                            particle.mesh.material.dispose();
+                            ps.particles.splice(j, 1);
+                        }
+                    }
+
+                    if (ps.particles.length === 0) {
+                        particleSystems.splice(i, 1);
+                    }
+                }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
